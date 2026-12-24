@@ -14,6 +14,7 @@ type
     FConnector: TSQLConnector;
     FTransaction: TSQLTransaction;
     function ObjetoExiste(const ASql, ANomeObjeto: string): Boolean;
+    procedure CriarBancoFirebird(const AConfig: TConfigBanco);
     procedure GarantirEstruturaProduto;
   public
     constructor Create;
@@ -49,6 +50,8 @@ begin
 end;
 
 procedure TConexaoBanco.Conectar(const AConfig: TConfigBanco);
+var
+  LHostLocal: Boolean;
 begin
   Desconectar;
 
@@ -58,15 +61,52 @@ begin
   FConnector.DatabaseName := AConfig.Database;
   FConnector.UserName := AConfig.User;
   FConnector.Password := AConfig.Password;
+  FConnector.CharSet := 'UTF8';
   FConnector.Params.Clear;
 
   if (AConfig.Host <> '') and (AConfig.Port > 0) then
     FConnector.Params.Values['port'] := IntToStr(AConfig.Port);
 
-  FConnector.Connected := True;
+  // Só tenta criar automaticamente quando o banco for local
+  LHostLocal := (Trim(AConfig.Host) = '') or
+                SameText(Trim(AConfig.Host), 'localhost') or
+                (Trim(AConfig.Host) = '127.0.0.1');
+
+  if LHostLocal and (not FileExists(AConfig.Database)) then
+    CriarBancoFirebird(AConfig);
+
+  if not FConnector.Connected then
+    FConnector.Connected := True;
 
   // Na primeira abertura, garante tabela, generator e índice único
   GarantirEstruturaProduto;
+end;
+
+procedure TConexaoBanco.CriarBancoFirebird(const AConfig: TConfigBanco);
+var
+  LConnCriacao: TIBConnection;
+begin
+  // Garante que a pasta de destino exista antes de criar o .fdb
+  if ExtractFilePath(AConfig.Database) <> '' then
+    ForceDirectories(ExtractFilePath(AConfig.Database));
+
+  // No FPC 3.2.2, TSQLConnector não repassa CreateDB para o driver Firebird;
+  // por isso usamos um TIBConnection temporário apenas para criar o arquivo .fdb.
+  LConnCriacao := TIBConnection.Create(nil);
+  try
+    LConnCriacao.HostName := AConfig.Host;
+    LConnCriacao.DatabaseName := AConfig.Database;
+    LConnCriacao.UserName := AConfig.User;
+    LConnCriacao.Password := AConfig.Password;
+    LConnCriacao.CharSet := 'UTF8';
+
+    if (AConfig.Host <> '') and (AConfig.Port > 0) then
+      LConnCriacao.Params.Values['port'] := IntToStr(AConfig.Port);
+
+    LConnCriacao.CreateDB;
+  finally
+    LConnCriacao.Free;
+  end;
 end;
 
 procedure TConexaoBanco.Desconectar;
