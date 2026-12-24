@@ -1,0 +1,16 @@
+[Banco]
+; Se informar só o nome do arquivo (ex.: MiniPDV.fdb),
+; o sistema procura na mesma pasta do executável.
+; Você também pode informar um caminho completo (ex.: C:\Dados\MiniPDV.fdb).
+Database=MiniPDV.fdb
+
+; Endereço do servidor Firebird. Deixe localhost se o banco estiver na mesma máquina.
+; Se usar modo local/embedded, pode deixar vazio.
+Host=localhost
+
+; Porta padrão do Firebird.
+Port=3050
+
+; Credenciais padrão do Firebird.
+User=SYSDBA
+Password=masterkey

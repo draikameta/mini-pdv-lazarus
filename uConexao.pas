@@ -1,0 +1,164 @@
+unit uConexao;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  SysUtils, Classes, SQLDB, IBConnection, uConfig;
+
+type
+  { Centraliza a conexão e a transação com o banco Firebird }
+  TConexaoBanco = class
+  private
+    FConnector: TSQLConnector;
+    FTransaction: TSQLTransaction;
+    function ObjetoExiste(const ASql, ANomeObjeto: string): Boolean;
+    procedure GarantirEstruturaProduto;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    { Lê o .ini, conecta ao Firebird e cria a tabela PRODUTO se não existir }
+    procedure Conectar(const AConfig: TConfigBanco);
+    procedure Desconectar;
+
+    property Connector: TSQLConnector read FConnector;
+    property Transaction: TSQLTransaction read FTransaction;
+  end;
+
+implementation
+
+constructor TConexaoBanco.Create;
+begin
+  inherited Create;
+  FConnector := TSQLConnector.Create(nil);
+  FTransaction := TSQLTransaction.Create(nil);
+
+  // Liga o conector e a transação um ao outro
+  FTransaction.DataBase := FConnector;
+  FConnector.Transaction := FTransaction;
+end;
+
+destructor TConexaoBanco.Destroy;
+begin
+  Desconectar;
+  FTransaction.Free;
+  FConnector.Free;
+  inherited Destroy;
+end;
+
+procedure TConexaoBanco.Conectar(const AConfig: TConfigBanco);
+begin
+  Desconectar;
+
+  // Define o driver Firebird (usa a unit IBConnection registrada acima)
+  FConnector.ConnectorType := 'Firebird';
+  FConnector.HostName := AConfig.Host;
+  FConnector.DatabaseName := AConfig.Database;
+  FConnector.UserName := AConfig.User;
+  FConnector.Password := AConfig.Password;
+  FConnector.Params.Clear;
+
+  if (AConfig.Host <> '') and (AConfig.Port > 0) then
+    FConnector.Params.Values['port'] := IntToStr(AConfig.Port);
+
+  FConnector.Connected := True;
+
+  // Na primeira abertura, garante tabela, generator e índice único
+  GarantirEstruturaProduto;
+end;
+
+procedure TConexaoBanco.Desconectar;
+begin
+  if FTransaction.Active then
+    FTransaction.Rollback;
+
+  if FConnector.Connected then
+    FConnector.Connected := False;
+end;
+
+function TConexaoBanco.ObjetoExiste(const ASql, ANomeObjeto: string): Boolean;
+var
+  LQuery: TSQLQuery;
+begin
+  LQuery := TSQLQuery.Create(nil);
+  try
+    LQuery.DataBase := FConnector;
+    LQuery.Transaction := FTransaction;
+    LQuery.SQL.Text := ASql;
+    // Sempre com parâmetro (:nome), nunca concatenação
+    LQuery.ParamByName('nome').AsString := UpperCase(Trim(ANomeObjeto));
+    LQuery.Open;
+    Result := LQuery.Fields[0].AsInteger > 0;
+  finally
+    LQuery.Free;
+  end;
+end;
+
+procedure TConexaoBanco.GarantirEstruturaProduto;
+var
+  LTabelaExiste: Boolean;
+  LGeneratorExiste: Boolean;
+  LIndiceExiste: Boolean;
+begin
+  if not FTransaction.Active then
+    FTransaction.StartTransaction;
+
+  try
+    LTabelaExiste := ObjetoExiste(
+      'SELECT COUNT(*) FROM RDB$RELATIONS ' +
+      'WHERE RDB$RELATION_NAME = :nome AND COALESCE(RDB$SYSTEM_FLAG, 0) = 0',
+      'PRODUTO'
+    );
+
+    if not LTabelaExiste then
+    begin
+      FConnector.ExecuteDirect(
+        'CREATE TABLE PRODUTO (' +
+        '  ID INTEGER NOT NULL PRIMARY KEY,' +
+        '  CODIGO VARCHAR(20) NOT NULL,' +
+        '  DESCRICAO VARCHAR(100) NOT NULL,' +
+        '  PRECO_VENDA NUMERIC(12,2) DEFAULT 0,' +
+        '  ESTOQUE NUMERIC(12,3) DEFAULT 0,' +
+        '  ATIVO CHAR(1) DEFAULT ''S''' +
+        ')'
+      );
+      FTransaction.CommitRetaining;
+    end;
+
+    LGeneratorExiste := ObjetoExiste(
+      'SELECT COUNT(*) FROM RDB$GENERATORS WHERE RDB$GENERATOR_NAME = :nome',
+      'GEN_PRODUTO_ID'
+    );
+
+    if not LGeneratorExiste then
+    begin
+      FConnector.ExecuteDirect('CREATE GENERATOR GEN_PRODUTO_ID');
+      FTransaction.CommitRetaining;
+    end;
+
+    LIndiceExiste := ObjetoExiste(
+      'SELECT COUNT(*) FROM RDB$INDICES WHERE RDB$INDEX_NAME = :nome',
+      'UQ_PRODUTO_CODIGO'
+    );
+
+    if not LIndiceExiste then
+    begin
+      FConnector.ExecuteDirect(
+        'CREATE UNIQUE INDEX UQ_PRODUTO_CODIGO ON PRODUTO (CODIGO)'
+      );
+      FTransaction.CommitRetaining;
+    end;
+
+    // Fecha a transação de verificação/criação deixando o banco limpo
+    if FTransaction.Active then
+      FTransaction.Commit;
+  except
+    if FTransaction.Active then
+      FTransaction.Rollback;
+    raise;
+  end;
+end;
+
+end.

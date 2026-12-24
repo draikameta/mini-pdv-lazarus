@@ -1,0 +1,17 @@
+# Binários e arquivos de build do Lazarus/FPC
+MiniPDV
+MiniPDV.exe
+MiniPDV.res
+lib/
+backup/
+*.o
+*.ppu
+*.or
+*.compiled
+*.lps
+*.local
+
+# Configurações locais e bancos de dados
+MiniPDV.ini
+*.fdb
+*.gdb
