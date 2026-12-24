@@ -49,6 +49,18 @@ begin
   inherited Destroy;
 end;
 
+function HostComPorta(const AHost: string; APorta: Integer): string;
+var
+  LHost: string;
+begin
+  LHost := Trim(AHost);
+  // No Firebird / TIBConnection, a porta vai junto ao HostName (ex.: localhost/3051)
+  if (LHost <> '') and (APorta > 0) and (Pos('/', LHost) = 0) then
+    Result := LHost + '/' + IntToStr(APorta)
+  else
+    Result := LHost;
+end;
+
 procedure TConexaoBanco.Conectar(const AConfig: TConfigBanco);
 var
   LHostLocal: Boolean;
@@ -57,15 +69,12 @@ begin
 
   // Define o driver Firebird (usa a unit IBConnection registrada acima)
   FConnector.ConnectorType := 'Firebird';
-  FConnector.HostName := AConfig.Host;
+  FConnector.HostName := HostComPorta(AConfig.Host, AConfig.Port);
   FConnector.DatabaseName := AConfig.Database;
   FConnector.UserName := AConfig.User;
   FConnector.Password := AConfig.Password;
   FConnector.CharSet := 'UTF8';
   FConnector.Params.Clear;
-
-  if (AConfig.Host <> '') and (AConfig.Port > 0) then
-    FConnector.Params.Values['port'] := IntToStr(AConfig.Port);
 
   // Só tenta criar automaticamente quando o banco for local
   LHostLocal := (Trim(AConfig.Host) = '') or
@@ -94,14 +103,11 @@ begin
   // por isso usamos um TIBConnection temporário apenas para criar o arquivo .fdb.
   LConnCriacao := TIBConnection.Create(nil);
   try
-    LConnCriacao.HostName := AConfig.Host;
+    LConnCriacao.HostName := HostComPorta(AConfig.Host, AConfig.Port);
     LConnCriacao.DatabaseName := AConfig.Database;
     LConnCriacao.UserName := AConfig.User;
     LConnCriacao.Password := AConfig.Password;
     LConnCriacao.CharSet := 'UTF8';
-
-    if (AConfig.Host <> '') and (AConfig.Port > 0) then
-      LConnCriacao.Params.Values['port'] := IntToStr(AConfig.Port);
 
     LConnCriacao.CreateDB;
   finally
